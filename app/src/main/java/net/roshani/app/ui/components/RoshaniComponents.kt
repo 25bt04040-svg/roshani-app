@@ -8,10 +8,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,7 +31,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import net.roshani.app.model.Course
+import net.roshani.app.ui.viewmodel.InquiryViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,7 +99,7 @@ fun RoshaniTopAppBar(
                 shape = RoundedCornerShape(18.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Send,
+                    imageVector = Icons.AutoMirrored.Filled.Send,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -331,19 +337,24 @@ fun CourseDetailDialog(
 @Composable
 fun InquiryFormDialog(
     initialServiceOrCourse: String = "General Inquiry",
+    viewModel: InquiryViewModel = viewModel(),
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    var fullName by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var interestCategory by remember { mutableStateOf(initialServiceOrCourse) }
-    var message by remember { mutableStateOf("") }
-    var submitted by remember { mutableStateOf(false) }
+    val uiState by viewModel.uiState.collectAsState()
+    val scrollState = rememberScrollState()
 
-    if (submitted) {
+    LaunchedEffect(initialServiceOrCourse) {
+        if (!uiState.isSubmitted && uiState.subject != initialServiceOrCourse) {
+            viewModel.onSubjectChanged(initialServiceOrCourse)
+        }
+    }
+
+    if (uiState.isSubmitted) {
         AlertDialog(
-            onDismissRequest = onDismiss,
+            onDismissRequest = {
+                viewModel.resetState()
+                onDismiss()
+            },
             icon = {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
@@ -353,16 +364,32 @@ fun InquiryFormDialog(
                 )
             },
             title = {
-                Text("Inquiry Submitted Successfully!", textAlign = TextAlign.Center)
+                Text("Inquiry Sent Successfully!", textAlign = TextAlign.Center)
             },
             text = {
-                Text(
-                    "Thank you, $fullName! Our team at Roshani Technologies will contact you shortly regarding '$interestCategory'.",
-                    textAlign = TextAlign.Center
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "Thank you, ${uiState.fullName}! Our team at Roshani Technologies will contact you shortly regarding '${uiState.subject}'.",
+                        textAlign = TextAlign.Center
+                    )
+                    if (uiState.isOfflineSaved) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "Inquiry saved! It will be sent automatically when the internet connection is back.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             },
             confirmButton = {
-                Button(onClick = onDismiss) {
+                Button(
+                    onClick = {
+                        viewModel.resetState()
+                        onDismiss()
+                    }
+                ) {
                     Text("OK")
                 }
             }
@@ -387,69 +414,104 @@ fun InquiryFormDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(scrollState)
                         .padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (uiState.errorMessage != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = uiState.errorMessage!!,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
-                        value = fullName,
-                        onValueChange = { fullName = it },
+                        value = uiState.fullName,
+                        onValueChange = { viewModel.onNameChanged(it) },
                         label = { Text("Full Name *") },
                         singleLine = true,
+                        isError = uiState.nameError != null,
+                        supportingText = uiState.nameError?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) }
                     )
+
                     OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
+                        value = uiState.phone,
+                        onValueChange = { viewModel.onPhoneChanged(it) },
                         label = { Text("Mobile Number *") },
                         singleLine = true,
+                        isError = uiState.phoneError != null,
+                        supportingText = uiState.phoneError?.let { { Text(it) } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) }
                     )
+
                     OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
+                        value = uiState.email,
+                        onValueChange = { viewModel.onEmailChanged(it) },
                         label = { Text("Email Address") },
                         singleLine = true,
+                        isError = uiState.emailError != null,
+                        supportingText = uiState.emailError?.let { { Text(it) } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) }
                     )
+
                     OutlinedTextField(
-                        value = interestCategory,
-                        onValueChange = { interestCategory = it },
+                        value = uiState.subject,
+                        onValueChange = { viewModel.onSubjectChanged(it) },
                         label = { Text("Subject / Course / Software") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Default.Category, contentDescription = null) }
                     )
+
                     OutlinedTextField(
-                        value = message,
-                        onValueChange = { message = it },
+                        value = uiState.message,
+                        onValueChange = { viewModel.onMessageChanged(it) },
                         label = { Text("Message / Requirement Details") },
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
-                        leadingIcon = { Icon(Icons.Default.Message, contentDescription = null) }
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Message, contentDescription = null) }
                     )
                 }
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        if (fullName.isBlank() || phone.isBlank()) {
-                            Toast.makeText(context, "Please enter your name and phone number.", Toast.LENGTH_SHORT).show()
-                        } else {
-                            submitted = true
-                        }
-                    }
+                    onClick = { viewModel.submitInquiry(source = "Popup Dialog") },
+                    enabled = !uiState.isLoading
                 ) {
-                    Text("Submit Inquiry")
+                    if (uiState.isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sending...")
+                    } else {
+                        Text("Submit Inquiry")
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !uiState.isLoading
+                ) {
                     Text("Cancel")
                 }
             }

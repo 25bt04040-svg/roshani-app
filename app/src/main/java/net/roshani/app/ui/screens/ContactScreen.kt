@@ -1,6 +1,5 @@
 package net.roshani.app.ui.screens
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,24 +20,27 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import net.roshani.app.model.RoshaniData
 import net.roshani.app.ui.components.SectionHeader
 import net.roshani.app.ui.components.launchEmail
 import net.roshani.app.ui.components.launchPhoneCall
+import net.roshani.app.ui.viewmodel.InquiryViewModel
 
 @Composable
 fun ContactScreen(
-    initialSubject: String = "General Inquiry"
+    initialSubject: String = "General Inquiry",
+    viewModel: InquiryViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val uiState by viewModel.uiState.collectAsState()
 
-    var fullName by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf(initialSubject) }
-    var message by remember { mutableStateOf("") }
-    var isSubmitted by remember { mutableStateOf(false) }
+    LaunchedEffect(initialSubject) {
+        if (!uiState.isSubmitted && uiState.subject != initialSubject) {
+            viewModel.onSubjectChanged(initialSubject)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -154,7 +156,7 @@ fun ContactScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
 
-                if (isSubmitted) {
+                if (uiState.isSubmitted) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -177,58 +179,82 @@ fun ContactScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Thank you, $fullName. Our technical counselor will reach out to you at $phone.",
+                                text = "Thank you, ${uiState.fullName}. Our technical counselor will reach out to you at ${uiState.phone}.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
+                            if (uiState.isOfflineSaved) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Inquiry saved! It will be sent automatically when the internet connection is back.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                             Spacer(modifier = Modifier.height(16.dp))
                             OutlinedButton(
-                                onClick = {
-                                    isSubmitted = false
-                                    fullName = ""
-                                    phone = ""
-                                    email = ""
-                                    message = ""
-                                }
+                                onClick = { viewModel.resetState() }
                             ) {
                                 Text("Send Another Inquiry")
                             }
                         }
                     }
                 } else {
+                    if (uiState.errorMessage != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = uiState.errorMessage!!,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
-                        value = fullName,
-                        onValueChange = { fullName = it },
+                        value = uiState.fullName,
+                        onValueChange = { viewModel.onNameChanged(it) },
                         label = { Text("Full Name *") },
                         singleLine = true,
+                        isError = uiState.nameError != null,
+                        supportingText = uiState.nameError?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) }
                     )
 
                     OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
+                        value = uiState.phone,
+                        onValueChange = { viewModel.onPhoneChanged(it) },
                         label = { Text("Mobile Phone *") },
                         singleLine = true,
+                        isError = uiState.phoneError != null,
+                        supportingText = uiState.phoneError?.let { { Text(it) } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) }
                     )
 
                     OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
+                        value = uiState.email,
+                        onValueChange = { viewModel.onEmailChanged(it) },
                         label = { Text("Email Address") },
                         singleLine = true,
+                        isError = uiState.emailError != null,
+                        supportingText = uiState.emailError?.let { { Text(it) } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) }
                     )
 
                     OutlinedTextField(
-                        value = subject,
-                        onValueChange = { subject = it },
+                        value = uiState.subject,
+                        onValueChange = { viewModel.onSubjectChanged(it) },
                         label = { Text("Subject / Course / Software") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -236,8 +262,8 @@ fun ContactScreen(
                     )
 
                     OutlinedTextField(
-                        value = message,
-                        onValueChange = { message = it },
+                        value = uiState.message,
+                        onValueChange = { viewModel.onMessageChanged(it) },
                         label = { Text("Detailed Requirement / Message") },
                         minLines = 3,
                         maxLines = 5,
@@ -246,19 +272,24 @@ fun ContactScreen(
                     )
 
                     Button(
-                        onClick = {
-                            if (fullName.isBlank() || phone.isBlank()) {
-                                Toast.makeText(context, "Please enter your name and phone number.", Toast.LENGTH_SHORT).show()
-                            } else {
-                                isSubmitted = true
-                            }
-                        },
+                        onClick = { viewModel.submitInquiry(source = "ContactScreen") },
+                        enabled = !uiState.isLoading,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Submit Inquiry Now", fontWeight = FontWeight.Bold)
+                        if (uiState.isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sending...")
+                        } else {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Submit Inquiry Now", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
