@@ -38,7 +38,8 @@ enum class NavigationTab(val title: String, val icon: ImageVector) {
     SERVICES("Services", Icons.Default.Build),
     COURSES("Courses", Icons.Default.School),
     COMMUNITY("Community", Icons.Default.Groups),
-    CONTACT("Contact", Icons.Default.ContactMail)
+    CONTACT("Contact", Icons.Default.ContactMail),
+    ADMIN("Staff", Icons.Default.AdminPanelSettings)
 }
 
 @Composable
@@ -111,6 +112,7 @@ fun RoshaniMainApp() {
                 NavigationTab.CONTACT -> ContactScreen(
                     initialSubject = activeInquirySubject ?: "General Inquiry"
                 )
+                NavigationTab.ADMIN -> AdminScreen()
             }
         }
     }

@@ -5,6 +5,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import net.roshani.app.model.Inquiry
 
@@ -22,6 +26,9 @@ interface InquiryRepository {
         message: String,
         source: String
     ): SubmitInquiryResult
+
+    fun getInquiriesFlow(): Flow<List<Inquiry>>
+    suspend fun updateInquiryStatus(inquiryId: String, newStatus: String): Result<Boolean>
 }
 
 class FirebaseInquiryRepository(
@@ -57,6 +64,37 @@ class FirebaseInquiryRepository(
             SubmitInquiryResult.Success(isOnlineServerConfirmed = isNetworkAvailable)
         } catch (e: Exception) {
             SubmitInquiryResult.Error(e.localizedMessage ?: "Failed to submit inquiry. Please try again.")
+        }
+    }
+
+    override fun getInquiriesFlow(): Flow<List<Inquiry>> = callbackFlow {
+        val listenerRegistration = firestore.collection("inquiries")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+                val inquiries = snapshot?.documents?.mapNotNull { doc ->
+                    try {
+                        doc.toObject(Inquiry::class.java)
+                    } catch (e: Exception) {
+                        null
+                    }
+                } ?: emptyList()
+                trySend(inquiries)
+            }
+        awaitClose { listenerRegistration.remove() }
+    }
+
+    override suspend fun updateInquiryStatus(inquiryId: String, newStatus: String): Result<Boolean> {
+        return try {
+            firestore.collection("inquiries").document(inquiryId)
+                .update("status", newStatus)
+                .await()
+            Result.success(true)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
